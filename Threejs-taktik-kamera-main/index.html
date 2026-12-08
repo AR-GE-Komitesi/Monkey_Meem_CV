@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Galatasaray AR Futbol Sahası</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: #000;
+            font-family: Arial, sans-serif;
+        }
+        
+        #webcam {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            top: 0;
+            left: 0;
+            object-fit: cover;
+            transform: scaleX(-1);
+            opacity: 0.75; /* kamera daha saydam olsun */
+            z-index: 0;    /* en alta al */
+        }
+
+        #studio-background {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: 
+                radial-gradient(circle at 20% 80%, rgba(139, 0, 0, 0.4) 0%, transparent 50%),
+                radial-gradient(circle at 80% 20%, rgba(255, 69, 0, 0.3) 0%, transparent 50%),
+                radial-gradient(circle at 40% 40%, rgba(255, 215, 0, 0.2) 0%, transparent 30%),
+                linear-gradient(135deg, #0f1419 0%, #1a252f 25%, #2d3748 50%, #1a252f 75%, #0f1419 100%);
+            z-index: -2; /* kamera arkasında kalsın */
+        }
+
+        #webcam, #canvas, #three-canvas {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            top: 0;
+            left: 0;
+            object-fit: cover;
+            pointer-events: none;
+            transform: scaleX(-1);
+        }
+
+        #three-canvas { z-index: 10; }
+
+        #player-panel {
+            position: absolute;
+            right: 20px;
+            top: 20px;
+            background: linear-gradient(145deg, #8B0000, #FF4500);
+            padding: 15px;
+            border-radius: 15px;
+            z-index: 20;
+            border: 3px solid #FFD700;
+            box-shadow: 0 0 30px rgba(255, 215, 0, 0.5);
+            max-height: 85vh;
+            overflow-y: auto;
+            width: 80px;
+        }
+
+        .team-header {
+            text-align: center;
+            margin-bottom: 15px;
+            color: white;
+        }
+
+        .team-logo {
+            font-size: 14px;
+            color: #FFD700;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px black;
+        }
+
+        .player-item {
+            width: 70px;
+            height: 70px;
+            margin: 8px auto;
+            border-radius: 10px;
+            cursor: pointer;
+            border: 3px solid transparent;
+            transition: all 0.3s ease;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(135deg, #FF6B35, #F7931E);
+            color: white;
+            font-weight: bold;
+            font-size: 10px;
+            position: relative;
+        }
+
+        .player-number {
+            background: rgba(0, 0, 0, 0.9);
+            color: #FFD700;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 900;
+            border: 2px solid #FFD700;
+            font-size: 10px;
+            margin-bottom: 2px;
+        }
+
+        .player-name {
+            text-align: center;
+            text-shadow: 2px 2px 4px black;
+            text-transform: uppercase;
+            font-size: 8px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 1px 3px;
+            border-radius: 3px;
+        }
+
+        .player-item:hover {
+            transform: scale(1.1);
+            box-shadow: 0 0 20px rgba(255, 215, 0, 0.8);
+        }
+
+        .player-item.selected {
+            border-color: #00ff00;
+            box-shadow: 0 0 25px #00ff00;
+            animation: pulse 1s infinite;
+        }
+
+        @keyframes pulse {
+            0% { box-shadow: 0 0 25px #00ff00; }
+            50% { box-shadow: 0 0 35px #00ff00; }
+            100% { box-shadow: 0 0 25px #00ff00; }
+        }
+
+        #instructions {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.9);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            z-index: 20;
+            max-width: 250px;
+            border: 2px solid #FFD700;
+            font-size: 13px;
+        }
+
+        #status {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.9);
+            color: white;
+            padding: 10px;
+            border-radius: 8px;
+            z-index: 20;
+            border: 2px solid #333;
+            font-size: 11px;
+        }
+
+        .status-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 5px;
+        }
+
+        .status-active { 
+            background: #00ff00; 
+            box-shadow: 0 0 8px #00ff00;
+        }
+        
+        .status-inactive { 
+            background: #ff0000; 
+            box-shadow: 0 0 8px #ff0000;
+        }
+
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: linear-gradient(145deg, #8B0000, #FF4500);
+            color: white;
+            padding: 30px;
+            border-radius: 15px;
+            z-index: 30;
+            text-align: center;
+            border: 3px solid #FFD700;
+        }
+
+        .loading-spinner {
+            border: 3px solid #333;
+            border-top: 3px solid #FFD700;
+            border-radius: 50%;
+            width: 35px;
+            height: 35px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 15px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        #hand-area {
+            position: absolute;
+            top: 5%;
+            left: 10%;
+            width: 80%;
+            height: 90%;
+            border: 2px dashed rgba(0, 255, 0, 0.5);
+            z-index: 25;
+            pointer-events: none;
+        }
+
+        #hand-area::before {
+            content: 'GENIŞLETILMIŞ HAREKET ALANI';
+            position: absolute;
+            top: -25px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(0, 255, 0, 0.7);
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .studio-element {
+            position: absolute;
+            border-radius: 15px;
+            z-index: -1;
+        }
+
+        #studio-element-1 {
+            width: 200px;
+            height: 60px;
+            top: 10%;
+            left: 5%;
+            background: linear-gradient(45deg, rgba(139, 0, 0, 0.6), rgba(255, 69, 0, 0.4));
+            transform: rotate(15deg);
+            box-shadow: 0 0 30px rgba(255, 215, 0, 0.3);
+        }
+
+        #studio-element-2 {
+            width: 150px;
+            height: 150px;
+            bottom: 10%;
+            right: 8%;
+            background: linear-gradient(135deg, rgba(255, 69, 0, 0.5), rgba(255, 215, 0, 0.3));
+            border-radius: 50%;
+            box-shadow: 0 0 40px rgba(139, 0, 0, 0.4);
+        }
+
+        #studio-element-3 {
+            width: 100px;
+            height: 300px;
+            top: 15%;
+            right: 3%;
+            background: linear-gradient(0deg, rgba(255, 215, 0, 0.4), rgba(139, 0, 0, 0.6));
+            transform: rotate(25deg);
+            box-shadow: 0 0 25px rgba(255, 69, 0, 0.3);
+        }
+
+        #studio-element-4 {
+            width: 180px;
+            height: 180px;
+            bottom: 20%;
+            left: 8%;
+            background: radial-gradient(circle, rgba(255, 215, 0, 0.5), rgba(139, 0, 0, 0.4));
+            border-radius: 30%;
+            box-shadow: 0 0 35px rgba(255, 215, 0, 0.4);
+        }
+
+        #studio-element-5 {
+            width: 120px;
+            height: 40px;
+            top: 40%;
+            left: 2%;
+            background: linear-gradient(90deg, rgba(139, 0, 0, 0.7), rgba(255, 69, 0, 0.5));
+            transform: rotate(-10deg);
+            box-shadow: 0 0 20px rgba(139, 0, 0, 0.5);
+        }
+
+        #studio-element-6 {
+            width: 80px;
+            height: 200px;
+            top: 25%;
+            right: 15%;
+            background: linear-gradient(180deg, rgba(255, 69, 0, 0.6), rgba(255, 215, 0, 0.4));
+            transform: rotate(45deg);
+            border-radius: 40px;
+            box-shadow: 0 0 30px rgba(255, 69, 0, 0.3);
+        }
+    </style>
+</head>
+<body>
+    <div id="studio-background">
+        <div class="studio-element" id="studio-element-1"></div>
+        <div class="studio-element" id="studio-element-2"></div>
+        <div class="studio-element" id="studio-element-3"></div>
+        <div class="studio-element" id="studio-element-4"></div>
+        <div class="studio-element" id="studio-element-5"></div>
+        <div class="studio-element" id="studio-element-6"></div>
+    </div>
+
+    <div id="loading">
+        <div class="loading-spinner"></div>
+        <h3>Galatasaray AR Sahası</h3>
+        <p>Sistem başlatılıyor...</p>
+    </div>
+
+    <video id="webcam" autoplay muted playsinline></video>
+    <canvas id="canvas"></canvas>
+    <div id="field-overlay"></div>
+    <div id="three-canvas"></div>
+
+    <div id="instructions">
+        <h3>GALATASARAY</h3>
+        <p><strong>KONTROL:</strong></p>
+        <p>1. Sağda oyuncu seç</p>
+        <p>2. El/mouse ile sahaya sürükle</p>
+        <p>3. Bırak</p>
+        <p><strong>C:</strong> Temizle | <strong>F:</strong> Formasyon</p>
+    </div>
+
+    <div id="player-panel">
+        <div class="team-header">
+            <div class="team-logo">GALATASARAY</div>
+        </div>
+        
+        <div class="player-item" data-position="GK" data-number="1" data-name="GÜNAY">
+            <div class="player-number">1</div>
+            <div class="player-name">GÜNAY</div>
+        </div>
+        
+        <div class="player-item" data-position="RB" data-number="93" data-name="R.SALLAİ">
+            <div class="player-number">93</div>
+            <div class="player-name">R.SALLAİ</div>
+        </div>
+        
+        <div class="player-item" data-position="CB" data-number="6" data-name="DAVINSON">
+            <div class="player-number">6</div>
+            <div class="player-name">DAVINSON</div>
+        </div>
+        
+        <div class="player-item" data-position="CB" data-number="25" data-name="ABDÜLKERİM">
+            <div class="player-number">25</div>
+            <div class="player-name">ABDÜLKERİM</div>
+        </div>
+        
+        <div class="player-item" data-position="LB" data-number="24" data-name="JAKOBS">
+            <div class="player-number">24</div>
+            <div class="player-name">JAKOBS</div>
+        </div>
+        
+        <div class="player-item" data-position="CDM" data-number="34" data-name="TORREIRA">
+            <div class="player-number">34</div>
+            <div class="player-name">TORREIRA</div>
+        </div>
+        
+        <div class="player-item" data-position="CF" data-number="8" data-name="OSİMHEN">
+            <div class="player-number">45</div>
+            <div class="player-name">OSİMHEN</div>
+        </div>
+        
+        <div class="player-item" data-position="CAM" data-number="4" data-name="SARA">
+            <div class="player-number">4</div>
+            <div class="player-name">SARA</div>
+        </div>
+        
+        <div class="player-item" data-position="RW" data-number="53" data-name="BARIŞ ALPER">
+            <div class="player-number">53</div>
+            <div class="player-name">BARIŞ</div>
+        </div>
+        
+        <div class="player-item" data-position="LW" data-number="10" data-name="LEROY SANÉ">
+            <div class="player-number">10</div>
+            <div class="player-name">SANÉ</div>
+        </div>
+        
+        <div class="player-item" data-position="ST" data-number="9" data-name="İCARDİ">
+            <div class="player-number">9</div>
+            <div class="player-name">İCARDİ</div>
+        </div>
+    </div>
+
+    <div id="status">
+        <div><span class="status-dot status-inactive" id="camera-status"></span>Kamera: <span id="camera-text">Başlatılıyor...</span></div>
+        <div><span class="status-dot status-inactive" id="hands-status"></span>El: <span id="hands-text">Kapalı</span></div>
+        <div id="gesture-info">Durum: Bekleniyor...</div>
+    </div>
+
+    <div id="hand-area"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+// Galatasaray AR Sahası - Tam Versiyon
+let video, canvas, ctx, scene, camera, renderer;
+let players = [];
+let selectedPlayer = null;
+let selectedPlayerType = null;
+let handPosition = { x: 0.5, y: 0.5 };
+let isPinchActive = false;
+let hands;
+
+// Sistem başlatma
+async function init() {
+    console.log('Galatasaray AR Sahası başlatılıyor...');
+    
+    video = document.getElementById('webcam');
+    canvas = document.getElementById('canvas');
+    ctx = canvas.getContext('2d');
+    
+    // Loading gizle
+    setTimeout(() => {
+        document.getElementById('loading').style.display = 'none';
+    }, 2000);
+    
+    // Three.js başlat
+    initThree();
+    
+    // Oyuncu seçimini kur
+    setupPlayerSelection();
+    
+    // Kamerayı başlat
+    try {
+        await startCamera();
+        await setupMediaPipe();
+    } catch (error) {
+        console.log('Kamera başarısız, mouse kontrolü aktif');
+        setupMouseControl();
+    }
+    
+    console.log('Sistem hazır!');
+}
+
+// Kamera başlatma
+async function startCamera() {
+    const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: 640, height: 480, facingMode: 'user' }
+    });
+    
+    video.srcObject = stream;
+    
+    return new Promise(resolve => {
+        video.onloadedmetadata = () => {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            document.getElementById('camera-status').className = 'status-dot status-active';
+            document.getElementById('camera-text').textContent = 'Aktif';
+            resolve();
+        };
+    });
+}
+
+// MediaPipe kurulum
+async function setupMediaPipe() {
+    if (typeof Hands === 'undefined') {
+        throw new Error('MediaPipe yüklenemedi');
+    }
+    
+    hands = new Hands({
+        locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+    
+    hands.setOptions({
+        maxNumHands: 1,
+        modelComplexity: 0,
+        minDetectionConfidence: 0.7,
+        minTrackingConfidence: 0.7
+    });
+    
+    hands.onResults(onHandResults);
+    
+    // Kamera döngüsü
+    async function sendFrame() {
+        if (video.readyState === video.HAVE_ENOUGH_DATA) {
+            await hands.send({ image: video });
+        }
+        requestAnimationFrame(sendFrame);
+    }
+    
+    sendFrame();
+    
+    document.getElementById('hands-status').className = 'status-dot status-active';
+    document.getElementById('hands-text').textContent = 'Aktif';
+}
+
+// El takibi işleme
+function onHandResults(results) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        const landmarks = results.multiHandLandmarks[0];
+        
+        // İşaret parmağı
+        const indexFinger = landmarks[8];
+        
+        // El pozisyonu güncelle
+        handPosition.x = indexFinger.x;
+        handPosition.y = indexFinger.y;
+        
+        // Görsel çiz
+        ctx.beginPath();
+        ctx.arc(
+            indexFinger.x * canvas.width,
+            indexFinger.y * canvas.height,
+            15, 0, 2 * Math.PI
+        );
+        ctx.fillStyle = 'rgba(0, 255, 0, 0.8)';
+        ctx.fill();
+        
+        // Pinch kontrolü
+        const thumb = landmarks[4];
+        const distance = Math.sqrt(
+            Math.pow(thumb.x - indexFinger.x, 2) + 
+            Math.pow(thumb.y - indexFinger.y, 2)
+        );
+        
+        isPinchActive = distance < 0.06;
+        
+        // Görsel durum
+        if (isPinchActive) {
+            ctx.strokeStyle = 'red';
+            ctx.lineWidth = 5;
+            ctx.stroke();
+            document.getElementById('gesture-info').textContent = 'PINCH - SÜRÜKLÜYOR';
+        } else {
+            ctx.strokeStyle = 'green';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            document.getElementById('gesture-info').textContent = 'EL AÇIK';
+        }
+        
+        // Oyuncu hareket ettir
+        handlePlayerMovement();
+        
+    } else {
+        document.getElementById('gesture-info').textContent = 'EL YOK';
+        isPinchActive = false;
+        selectedPlayer = null;
+    }
+}
+
+// Mouse kontrolü (yedek)
+function setupMouseControl() {
+    let isMouseDown = false;
+    
+    document.addEventListener('mousedown', () => {
+        isMouseDown = true;
+        isPinchActive = true;
+        document.getElementById('gesture-info').textContent = 'MOUSE AKTIF';
+    });
+    
+    document.addEventListener('mouseup', () => {
+        isMouseDown = false;
+        isPinchActive = false;
+        selectedPlayer = null;
+        document.getElementById('gesture-info').textContent = 'MOUSE SERBEST';
+    });
+    
+    document.addEventListener('mousemove', (e) => {
+        handPosition.x = e.clientX / window.innerWidth;
+        handPosition.y = e.clientY / window.innerHeight;
+        
+        if (isMouseDown) {
+            handlePlayerMovement();
+        }
+    });
+    
+    document.getElementById('instructions').innerHTML = `
+        <h3>GALATASARAY</h3>
+        <p><strong>MOUSE MOD:</strong></p>
+        <p>1. Oyuncu seç</p>
+        <p>2. Mouse bas ve sürükle</p>
+        <p>3. Bırak</p>
+    `;
+}
+
+// Oyuncu hareket kontrolü
+function handlePlayerMovement() {
+    if (!selectedPlayerType) return;
+    
+    const position3D = get3DCoords(handPosition.x, handPosition.y);
+    
+    if (isPinchActive) {
+        // Oyuncu bul veya oluştur
+        if (!selectedPlayer) {
+            selectedPlayer = players.find(p => 
+                p.data.name === selectedPlayerType.name && 
+                p.data.number === selectedPlayerType.number
+            );
+            
+            if (!selectedPlayer) {
+                selectedPlayer = createPlayer(selectedPlayerType, position3D);
+            }
+        }
+        
+        // Hareket ettir
+        if (selectedPlayer) {
+            selectedPlayer.mesh.position.copy(position3D);
+        }
+    } else {
+        selectedPlayer = null;
+    }
+}
+
+// Three.js kurulum - İLK HAL
+function initThree() {
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 8, 8); // İlk kamera pozisyonu
+    camera.lookAt(0, 0, 0);
+    
+    renderer = new THREE.WebGLRenderer({ alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setClearColor(0x000000, 0);
+    document.getElementById('three-canvas').appendChild(renderer.domElement);
+    
+    const light = new THREE.AmbientLight(0xffffff, 1);
+    scene.add(light);
+    
+    createField();
+    animate();
+}
+
+// Saha oluştur - İLK HAL
+function createField() {
+    const fieldGeometry = new THREE.PlaneGeometry(22, 14); // İlk boyutlar
+    const fieldMaterial = new THREE.MeshBasicMaterial({ 
+        color: 0x228B22, 
+        transparent: true, 
+        opacity: 0.35 
+    });
+    const field = new THREE.Mesh(fieldGeometry, fieldMaterial);
+    field.rotation.x = -Math.PI / 2;
+    field.position.set(0, 0, 2);
+    scene.add(field);
+
+    // Çizgiler
+    const lineMaterial = new THREE.LineBasicMaterial({ color: 0xffffff });
+    const points = [
+        new THREE.Vector3(-11, 0.01, -5),
+        new THREE.Vector3(11, 0.01, -5),
+        new THREE.Vector3(11, 0.01, 9),
+        new THREE.Vector3(-11, 0.01, 9),
+        new THREE.Vector3(-11, 0.01, -5)
+    ];
+    const lineGeometry = new THREE.BufferGeometry().setFromPoints(points);
+    const line = new THREE.Line(lineGeometry, lineMaterial);
+    scene.add(line);
+}
+
+// Koordinat dönüşümü - ALT KISIM SORUNU TAMAMEN ÇÖZ
+function get3DCoords(normX, normY) {
+    let adjustedX = (normX - 0.1) / 0.8; // Biraz daha geniş
+    let adjustedY = (normY - 0.05) / 0.9; // ÇOK ÖNEMLİ: Alt kısım için çok daha geniş
+
+    adjustedX = Math.max(0, Math.min(1, adjustedX));
+    adjustedY = Math.max(0, Math.min(1, adjustedY));
+
+    const x = (adjustedX - 0.5) * 22;  // saha genişliği
+    const z = -5 + (adjustedY * 14);   // saha yüksekliği - alt kısım için genişletildi
+
+    return new THREE.Vector3(x, 0, z);
+}
+
+// Oyuncu oluştur - Sadeleştirilmiş versiyon
+function createPlayer(playerData, position) {
+    const group = new THREE.Group();
+    
+    // Sadece oyuncu fotoğrafı - daha büyük ve saydam
+    const loader = new THREE.TextureLoader();
+    const photoGeometry = new THREE.PlaneGeometry(2.5, 2.5); // Daha büyük boyut
+    
+    const photoPath = getPlayerPhotoPath(playerData.name);
+    
+    loader.load(
+        photoPath,
+        function(texture) {
+            const photoMaterial = new THREE.MeshBasicMaterial({ 
+                map: texture,
+                transparent: true,
+                opacity: 0.9 // Daha yüksek saydamlık
+            });
+            const photo = new THREE.Mesh(photoGeometry, photoMaterial);
+            photo.position.set(0, 0, 0.01);
+            group.add(photo);
+        },
+        undefined,
+        function(error) {
+            // Varsayılan fotoğraf
+            const defaultMaterial = new THREE.MeshBasicMaterial({ 
+                color: 0xFF4500,
+                transparent: true,
+                opacity: 0.9
+            });
+            const defaultPhoto = new THREE.Mesh(photoGeometry, defaultMaterial);
+            defaultPhoto.position.set(0, 0, 0.01);
+            group.add(defaultPhoto);
+        }
+    );
+    
+    // İsim ve numara ekle (daha küçük ve saydam)
+    const infoCanvas = document.createElement('canvas');
+    const infoContext = infoCanvas.getContext('2d');
+    infoCanvas.width = 300;
+    infoCanvas.height = 100;
+    
+    // Arka plan
+    infoContext.fillStyle = 'rgba(139, 0, 0, 0.8)';
+    infoContext.fillRect(0, 0, 300, 100);
+    
+    // Altın çerçeve
+    infoContext.strokeStyle = '#FFD700';
+    infoContext.lineWidth = 4;
+    infoContext.strokeRect(2, 2, 296, 96);
+    
+    // İsim yazısı
+    infoContext.fillStyle = '#FFFFFF';
+    infoContext.font = 'bold 24px Arial';
+    infoContext.textAlign = 'center';
+    infoContext.fillText(playerData.name, 150, 40);
+    
+    // Numara
+    infoContext.fillStyle = '#FFD700';
+    infoContext.font = 'bold 36px Arial';
+    infoContext.fillText(playerData.number.toString(), 150, 80);
+    
+    const infoTexture = new THREE.CanvasTexture(infoCanvas);
+    const infoMaterial = new THREE.MeshBasicMaterial({ 
+        map: infoTexture,
+        transparent: true,
+        opacity: 0.9
+    });
+    const infoGeometry = new THREE.PlaneGeometry(2.0, 0.7);
+    const infoMesh = new THREE.Mesh(infoGeometry, infoMaterial);
+    infoMesh.position.set(0, -1.6, 0.02);
+    group.add(infoMesh);
+    
+    group.position.copy(position);
+    scene.add(group);
+    
+    const player = {
+        mesh: group,
+        data: playerData
+    };
+    
+    players.push(player);
+    console.log('Oyuncu oluşturuldu:', playerData.name);
+    return player;
+}
+
+// Oyuncu fotoğraf yolu
+function getPlayerPhotoPath(playerName) {
+    const photoMap = {
+        'GÜNAY': './img/gunay.png',
+        'R.SALLAİ': './img/sallai.png',
+        'DAVINSON': './img/davinson.png',
+        'ABDÜLKERİM': './img/abdulkerim.png',
+        'JAKOBS': './img/jakobs.png',
+        'TORREIRA': './img/toreira.png',
+        'OSİMHEN': './img/osimhen.png',
+        'SARA': './img/sara.png',
+        'BARIŞ ALPER': './img/barıs.png',
+        'LEROY SANÉ': './img/sane.png',
+        'İCARDİ': './img/icardi.png'
+    };
+    
+    return photoMap[playerName] || './img/default.png';
+}
+
+// Animasyon döngüsü
+function animate() {
+    requestAnimationFrame(animate);
+    renderer.render(scene, camera);
+}
+
+// Oyuncu seçimi
+function setupPlayerSelection() {
+    document.querySelectorAll('.player-item').forEach(item => {
+        item.addEventListener('click', () => {
+            document.querySelectorAll('.player-item').forEach(i => {
+                i.classList.remove('selected');
+            });
+            
+            item.classList.add('selected');
+            selectedPlayerType = {
+                name: item.dataset.name,
+                number: parseInt(item.dataset.number),
+                position: item.dataset.position
+            };
+            
+            console.log('Seçildi:', selectedPlayerType.name);
+        });
+    });
+}
+
+// Klavye kısayolları
+document.addEventListener('keydown', (e) => {
+    switch(e.key.toLowerCase()) {
+        case 'c':
+            players.forEach(player => scene.remove(player.mesh));
+            players = [];
+            console.log('Saha temizlendi');
+            break;
+        case 'f':
+            createFormation();
+            break;
+    }
+});
+
+// Formasyonu yerleştir - İLK HAL
+function createFormation() {
+    const formation = [
+        { name: 'GÜNAY', x: -7, z: 0, number: 1 },      // Kaleci
+        { name: 'R.SALLAİ', x: -5, z: 3, number: 93 },      // Sağ bek
+        { name: 'DAVINSON', x: -5, z: 1, number: 6 },   // Stoper
+        { name: 'ABDÜLKERİM', x: -5, z: -1, number: 25 }, // Stoper
+        { name: 'JAKOBS', x: -5, z: -3, number: 24 },   // Sol bek
+        { name: 'TORREIRA', x: -3, z: 0, number: 34 },  // Orta saha
+        { name: 'OSİMHEN', x: -3, z: 2, number: 45 },     // Orta saha
+        { name: 'SARA', x: -3, z: -2, number: 4 },      // Orta saha
+        { name: 'BARIŞ ALPER', x: -1, z: 3, number: 53 }, // Sağ kanat
+        { name: 'LEROY SANÉ', x: -1, z: -3, number: 10 }, // Sol kanat
+        { name: 'İCARDİ', x: -1, z: 0, number: 9 }      // Forvet
+    ];
+    
+    players.forEach(player => scene.remove(player.mesh));
+    players = [];
+    
+    formation.forEach(pos => {
+        const playerData = { 
+            name: pos.name, 
+            number: pos.number 
+        };
+        const position = new THREE.Vector3(pos.x, 0, pos.z);
+        createPlayer(playerData, position);
+    });
+    
+    console.log('4-3-3 formasyonu yerleştirildi!');
+}
+
+// Pencere boyutlandırma
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Sistem başlat
+window.addEventListener('load', init);
+
+console.log('Galatasaray AR Sahası v12.0 - Tam Versiyon Hazır!');
+    </script>
+</body>
+</html>

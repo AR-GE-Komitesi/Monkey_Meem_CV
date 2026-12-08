@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Kamera Test</title>
+</head>
+<body>
+  <h2>Kamera Test</h2>
+  <video id="webcam" autoplay playsinline width="640" height="480"></video>
+
+  <script>
+    const video = document.getElementById("webcam");
+
+    navigator.mediaDevices.getUserMedia({ video: true })
+      .then(stream => {
+        video.srcObject = stream;
+      })
+      .catch(err => console.error("Camera error:", err));
+  </script>
+</body>
+</html>
